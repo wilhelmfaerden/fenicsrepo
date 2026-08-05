@@ -57,8 +57,8 @@ def solve_biharmonic_sdc(num_time_steps: int, sweeps: int, endtime: float):
         },
     )
 
-    xi_old.x.array[:] = xi0_problem_nonlinear.solve().x.array
-    xi_old.x.scatter_forward()
+    xi.x.array[:] = xi0_problem_nonlinear.solve().x.array
+    xi.x.scatter_forward()
     
     # SDC nodes 
     # Radau IIA
