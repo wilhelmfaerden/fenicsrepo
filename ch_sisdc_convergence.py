@@ -206,14 +206,11 @@ def solve_ch_sdc(num_time_steps: int, sweeps: int, endtime: float):
         xi.x.array[:] = xi_new[-1].x.array
         xi.x.scatter_forward()
 
-    # Exact solution at final time
-    phi_exact_P1.interpolate(lambda x, t=t: np.exp(-4*(np.pi**4)*t) * (np.cos(np.pi*x[0]) * np.cos(np.pi * x[1])))
-
     phi_h = fem.Function(V_phi)
     phi_h.x.array[:] = xi.x.array[dofs_phi]
     phi_h.x.scatter_forward()
 
-    return phi_h, phi_exact_P1
+    return phi_h
 
 
 N_sweeps = 4                           # number of SDC correction sweeps
@@ -239,10 +236,10 @@ def main() -> None:
     for num_time_steps in args.steps:
         dt = args.endtime / num_time_steps
 
-        phi, phi_exact = solve_ch_sdc(num_time_steps, args.sweeps, args.endtime)
-        phi_half, phi_exact_half = solve_ch_sdc(num_time_steps*2, args.sweeps, args.endtime)
+        phi = solve_ch_sdc(num_time_steps, args.sweeps, args.endtime)
+        phi_half = solve_ch_sdc(num_time_steps*2, args.sweeps, args.endtime)
 
-        error = np.sqrt(fem.assemble_scalar(fem.form((phi - phi_half)**2 * ufl.dx))) # Use 'phi_exact' for convergence to true solution, and 'phi_half' for Richardson convergence
+        error = np.sqrt(fem.assemble_scalar(fem.form((phi - phi_half)**2 * ufl.dx))) # Richardson convergence
         dt_values.append(dt)
         errors.append(error)
         print(f"steps={num_time_steps:4d}  dt={dt:.6e}  L2err={error:.6e}")
