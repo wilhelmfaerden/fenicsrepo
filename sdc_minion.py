@@ -1,38 +1,5 @@
 import numpy as np
-
-
-def compute_A_from_nodes(c, nquad=8):
-    c = np.asarray(c, dtype=float)
-    P = len(c)  # P = p+1 nodes
-    A = np.zeros((P, P), dtype=float)
-
-    # Gauss–Legendre quadrature on [-1, 1]
-    x_gl, w_gl = np.polynomial.legendre.leggauss(nquad)
-
-    for i in range(P):
-        a = 0.0
-        b = c[i]
-        if np.isclose(a, b):
-            continue
-
-        # Map [-1,1] → [a,b]
-        s = 0.5 * (b - a) * x_gl + 0.5 * (b + a)
-        w = 0.5 * (b - a) * w_gl
-
-        # Lagrange basis L_j(s) at quadrature points
-        L = np.ones((P, len(s)), dtype=float)
-        for j in range(P):
-            for k in range(P):
-                if k == j:
-                    continue
-                L[j] *= (s - c[k]) / (c[j] - c[k])
-
-        # Integrate each basis over [a,b]
-        for j in range(P):
-            A[i, j] = np.sum(w * L[j])
-
-    return A
-
+from collocationNodes import compute_A_from_nodes
 
 def solve_sisdc_scalar(lam, num_steps, sweeps, T, c_nodes, A):
     dt = T / num_steps
@@ -61,9 +28,12 @@ def solve_sisdc_scalar(lam, num_steps, sweeps, T, c_nodes, A):
 
             for m in range(M-1):
                 dtm = dtms[m]
+                
+                rhs = new_stages[m]
 
-                Imm = dt * np.dot(qms_delta[m, :], F_prev)
-                rhs = new_stages[m] - dtm * lam * y_stages[m+1] + Imm # Found Waldo!! Changing new_stages to y_stages ruins convergence!
+                if k > 0:
+                    Imm = dt * np.dot(qms_delta[m, :], F_prev)
+                    rhs += - dtm * lam * y_stages[m+1] + Imm # Found Waldo!! Changing new_stages to y_stages ruins convergence!
 
                 # implicit solve (scalar):
                 new_stages[m+1] = rhs / (1.0 - dtm * lam)
@@ -77,13 +47,13 @@ def solve_sisdc_scalar(lam, num_steps, sweeps, T, c_nodes, A):
 
 def convergence_test_sisdc_scalar(
     lam=-1,
-    T=1.0,
+    T=6.0,
     sweeps=1,
-    steps_list=(1, 2, 4, 8, 16, 32, 64),
+    steps_list=(1, 2, 4, 8, 16, 32, 64, 128, 256),
 ):
-    # 4-point Gauss–Lobatto nodes on [0,1]
-    xi = np.array([-1.0, -1 / np.sqrt(5), 1 / np.sqrt(5), 1.0])
-    c_nodes = 0.5 * (xi + 1.0)
+    # SDC nodes (Gauss–Radau IIA)
+    #c_nodes = np.array([ 0.0,  1/3, 1.0])                           # Order 3
+    c_nodes = np.array([ 0.0, 0.155051, 0.644948, 1.0])             # Order 5
 
     # Build integration matrix A from nodes
     A = compute_A_from_nodes(c_nodes, nquad=8)
@@ -97,6 +67,7 @@ def convergence_test_sisdc_scalar(
         y2N = solve_sisdc_scalar(lam, 2 * N, sweeps, T, c_nodes, A)
 
         err = abs(yN - y2N)
+
         dt_values.append(dt)
         errors.append(err)
         print(f"steps={N:4d}  dt={dt:.6e}  |y_N - y_2N|={err:.6e}")
@@ -125,3 +96,7 @@ if __name__ == "__main__":
     # Three correction sweep: sweeps=4
     print("\nNon-stiff test, λ = -1, 1 correction sweep (should increase order):")
     convergence_test_sisdc_scalar(lam=-1.0, sweeps=4)
+
+    # Four correction sweep: sweeps=5
+    print("\nNon-stiff test, λ = -1, 1 correction sweep (should increase order):")
+    convergence_test_sisdc_scalar(lam=-1.0, sweeps=5)

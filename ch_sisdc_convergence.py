@@ -103,12 +103,7 @@ def solve_ch_sdc(num_time_steps: int, sweeps: int, endtime: float):
     # F_stage_prev[j](v) = - ∫ ∇muI_s_prev[j] · ∇v dx
     F_stage_prev = [-ufl.dot(ufl.grad(muI_s_prev[j] - phi_s_prev[j]), ufl.grad(v)) * ufl.dx for j in range(M)]
 
-    # ----------------------------------------------------------------------
     # Time-/stage-/sweep-dependent coefficients as Constants
-    #   beta_phi[j]  : coefficient for ∫ phi_s_curr[j] * v dx
-    #   gamma_mu[j]  : coefficient for ∫ ∇muI_s_prev[j] · ∇v dx
-    #   delta_F[j]   : coefficient for F_stage_prev[j]
-    # ----------------------------------------------------------------------
     alpha_mu = [fem.Constant(msh, ScalarType(0.0)) for _ in range(M)] 
     beta_phi = [fem.Constant(msh, ScalarType(0.0)) for _ in range(M)]
     gamma_mu = [fem.Constant(msh, ScalarType(0.0)) for _ in range(M)]
