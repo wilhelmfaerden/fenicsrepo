@@ -69,13 +69,13 @@ def solve_ch_sdc(num_time_steps: int, sweeps: int, endtime: float):
     
     # SDC nodes 
     # Radau IIA
-    #c_nodes = np.array([0.0, 1/3, 1.0])                                         # Order 3
-    #c_nodes = np.array([0.0, (4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0])         # Order 5
-    #c_nodes = np.array([0.0, 0.0885879595, 0.4094668644, 0.7876594618, 1.0])     # Order 7
+    #c_nodes = np.array([1/3, 1.0])                                         # Order 3
+    #c_nodes = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0])         # Order 5
+    c_nodes = np.array([0.0885879595, 0.4094668644, 0.7876594618, 1.0])     # Order 7
 
     # Lobato IIIA
-    c_nodes = np.array([ 0.0, 1/2, 1.0])                                         # Order 4
-    #c_nodes = np.array([ 0.0, (1-np.sqrt(1/5))/2, (1+np.sqrt(1/5))/2, 1.0])      # Order 6
+    #c_nodes = np.array([0.0, 1/2, 1.0])                                         # Order 4
+    #c_nodes = np.array([0.0, (1-np.sqrt(1/5))/2, (1+np.sqrt(1/5))/2, 1.0])      # Order 6
 
     # Integration matrix A[i, j] = ∫_0^{c_i} L_j(s) ds
     Q = compute_A_from_nodes(c_nodes, nquad=8)
@@ -188,7 +188,7 @@ def solve_ch_sdc(num_time_steps: int, sweeps: int, endtime: float):
     return phi_h
 
 
-N_sweeps = 5                           # number of SDC correction sweeps
+N_sweeps = 2                           # number of SDC correction sweeps
 t_end = 0.000001                       # final time
 timesteps = [1, 2, 4, 8, 16, 32, 64]   # add/remove powers of 2 to this list for longer/shorter convergence tests
 
