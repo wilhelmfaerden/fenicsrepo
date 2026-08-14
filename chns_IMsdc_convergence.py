@@ -184,7 +184,7 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
                     + dot(- dot(rho_s_prev[j]*u_s_prev[j] + J_s_prev[j], nabla_grad(u_s_prev[j])) + f + (mu_s_prev[j])*grad(phi_s_prev[j]), q) * ufl.dx 
                     - 2*nu*inner(sym(grad(u_s_prev[j])), grad(q)) * ufl.dx + dot(p_s_prev[j], div(q)) * ufl.dx) for j in range(M))
     RHS_quad = sum(delta_F[j] * F_stage_prev[j] for j in range(M))
-    RHS_exp = zeta_dt * ufl.dot(sigma*ufl.grad(phi_old)/eps, ufl.grad(v)) * ufl.dx
+    RHS_exp = zeta_dt * ufl.dot(eps*m0*sigma*ufl.grad(phi_old)/eps, ufl.grad(v)) * ufl.dx
     RHS = RHS_diff + RHS_imp_diff + RHS_quad #+ RHS_exp
 
     F_u = (rho*dot(u, q) + alpha_dt * (dot(dot(rho*u + J, nabla_grad(u)), q)
@@ -234,6 +234,11 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
         for k in range(sweeps):
             # Node iteration
             for m in range(M):
+                if np.isclose(c_nodes[m], 0.0): # Skip singular Lobatto solve
+                    xi_new[m].x.array[:] = xi_old.x.array
+                    xi_new[m].x.scatter_forward()
+                    continue
+
                 alpha_dt.value = ScalarType(c_nodes[m]*dt)
                 zeta_dt.value = ScalarType(c_nodes[m]*dt)
 

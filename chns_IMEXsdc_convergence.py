@@ -129,11 +129,11 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
     # SDC nodes 
     # Radau IIA
     #c_nodes = np.array([1/3, 1.0])                                         # Order 3
-    c_nodes = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0])         # Order 5
+    #c_nodes = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0])         # Order 5
     #c_nodes = np.array([0.0885879595, 0.4094668644, 0.7876594618, 1.0])     # Order 7
 
     # Lobato IIIA
-    #c_nodes = np.array([0.0, 1/2, 1.0])                                         # Order 4
+    c_nodes = np.array([0.0, 1/2, 1.0])                                         # Order 4
     #c_nodes = np.array([0.0, (1-np.sqrt(1/5))/2, (1+np.sqrt(1/5))/2, 1.0])      # Order 6
 
     # Integration matrix A[i, j] = ∫_0^{c_i} L_j(s) ds
@@ -239,6 +239,11 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
         for k in range(sweeps):
             # Node iteration
             for m in range(M):
+                if np.isclose(c_nodes[m], 0.0): # Skip singular Lobatto solve
+                    xi_new[m].x.array[:] = xi_old.x.array
+                    xi_new[m].x.scatter_forward()
+                    continue
+
                 alpha_dt.value = ScalarType(c_nodes[m]*dt)
                 zeta_dt.value = ScalarType(c_nodes[m]*dt)
 
