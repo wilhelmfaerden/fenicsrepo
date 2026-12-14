@@ -151,6 +151,11 @@ def solve_biharmonic_sdc(num_time_steps: int, sweeps: int, endtime: float):
         for k in range(sweeps):
             # Node iteration
             for m in range(M):
+                if np.isclose(c_nodes[m], 0.0): # Skip singular Lobatto solve
+                    xi_new[m].x.array[:] = xi_old.x.array
+                    xi_new[m].x.scatter_forward()
+                    continue
+                
                 alpha_dt.value = ScalarType(c_nodes[m]*dt)
 
                 # Reset coefficients to zero

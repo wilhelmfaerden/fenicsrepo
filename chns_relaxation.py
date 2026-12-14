@@ -38,12 +38,12 @@ uADV = fem.Constant(msh, ScalarType((0.0, 0.0)))
 # SDC nodes
 # Radau IIA
 #c_nodes, b_weights, colScheme = np.array([1/3, 1.0]), np.array([3/4, 1/4]), "3Radau" 
-c_nodes, b_weights, colScheme = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0]), [(16-np.sqrt(6))/36, (16+np.sqrt(6))/36, 1/9], "5Radau"
+#c_nodes, b_weights, colScheme = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0]), [(16-np.sqrt(6))/36, (16+np.sqrt(6))/36, 1/9], "5Radau"
 
 # Lobatto IIIA
 #c_nodes, b_weights, colScheme = np.array([0.0, 1.0]), np.array([0.0, 1.0]), "2Lobatto"
 #c_nodes, b_weights, colScheme = np.array([0.0, 1/2, 1.0]), np.array([1/6, 2/3, 1/6]), "4Lobatto"
-#c_nodes, b_weights, colScheme = np.array([0.0, (1-np.sqrt(1/5))/2, (1+np.sqrt(1/5))/2, 1.0]), np.array([1/12, 5/12, 5/12, 1/12]), "6Lobatto"
+c_nodes, b_weights, colScheme = np.array([0.0, (1-np.sqrt(1/5))/2, (1+np.sqrt(1/5))/2, 1.0]), np.array([1/12, 5/12, 5/12, 1/12]), "6Lobatto"
 
 
 # Free Energy Functional
@@ -56,7 +56,7 @@ def E(y):
 # Energy Dissipation Rate
 def dEdt(y):
     phi_g, mu_g, u_g = y.sub(0), y.sub(1), y.sub(2)
-    return fem.assemble_scalar(fem.form((-(eps*m0)*inner(grad(mu_g), grad(mu_g)) - (2*nu)*inner(sym(grad(u_g)), sym(grad(u_g))))*ufl.dx))    
+    return fem.assemble_scalar(fem.form((-(eps*m0)*inner(grad(mu_g), grad(mu_g)) - (2*nu)*inner(sym(grad(u_g)), sym(grad(u_g))))*ufl.dx))
 
 # Free Energy gamma function
 def make_E_func(y_new, y_old):
@@ -72,7 +72,7 @@ def make_E_func(y_new, y_old):
         doublewell = (sigma/(4*eps)) * (phi_g**4 - 2*phi_g**2 + 1)
         rho_ = (1 - phi_g)*rho1/2 + (1 + phi_g)*rho2/2
 
-        energy_density = (doublewell + (eps*sigma/2)*ufl.dot(ufl.grad(phi_g), ufl.grad(phi_g))+ (rho_/2)*ufl.dot(u_g, u_g))
+        energy_density = (doublewell + (eps*sigma/2)*ufl.inner(ufl.grad(phi_g), ufl.grad(phi_g)) + (rho_/2)*ufl.inner(u_g, u_g))
         E_form = fem.form(energy_density * ufl.dx)
         return fem.assemble_scalar(E_form)
 
@@ -80,9 +80,10 @@ def make_E_func(y_new, y_old):
 
 # Elements
 P1 = element("Lagrange", msh.basix_cell(), 1)
-P2 = element("Lagrange", msh.basix_cell(), 2, shape=(msh.geometry.dim,))
+P2 = element("Lagrange", msh.basix_cell(), 2)
+P2_vector = element("Lagrange", msh.basix_cell(), 2, shape=(msh.geometry.dim,))
 
-def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
+def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float, relax: bool):
     # Function spaces (Taylor-Hood for NS)
     V = solution_function_space()
     V_phi, dofs_phi = V.sub(0).collapse()
@@ -135,6 +136,13 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
     phi0.interpolate(lambda x: np.cos(np.pi * x[0]) * np.cos(np.pi * x[1]))
     u0 = fem.Constant(msh, ScalarType((0.0, 0.0)))
     p0 = fem.Constant(msh, ScalarType(0.0))
+
+    # Initial condition
+    #rng = np.random.default_rng(42)
+    #phi0 = fem.Function(V_phi)
+    #phi0.interpolate(lambda x: rng.random(x.shape[1]).clip(-0.5,0.5))
+    #u0 = fem.Constant(msh, ScalarType((0.0, 0.0)))
+    #p0 = fem.Constant(msh, ScalarType(0.0))
 
     dt = endtime / num_time_steps
     t = 0.0
@@ -233,8 +241,8 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
             "snes_type": "newtonls",
             "snes_linesearch_type": "none",
             "snes_stol": 1e-3,
-            "snes_atol": 0,
-            "snes_rtol": 0,
+            "snes_atol": 1e-8,
+            "snes_rtol": 1e-8,
             "snes_max_it": 100,
             "ksp_type": "preonly",
             "pc_type": "lu",
@@ -247,9 +255,13 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
 
     energy_vals = []
     mass_vals = []
-    for _ in range(num_time_steps):
-        t += dt
+    times = []
+    
+    energy_vals.append(E(xi))
+    mass_vals.append(fem.assemble_scalar(fem.form(phi*ufl.dx)))
+    times.append(t)
 
+    for _ in range(num_time_steps):
         # Update 'old' solution (from previous timestep)
         xi_old.x.array[:] = xi.x.array
         xi_old.x.scatter_forward()
@@ -299,33 +311,38 @@ def solve_chns_sdc(num_time_steps: int, sweeps: int, endtime: float):
                 xi_stages[j].x.scatter_forward()
 
         # After SDC solution, but before updating the value, perform the relaxation method:
-        E_func = make_E_func(xi_new[-1], xi_old) # E_func(gamma) = E(xi_old) + gamma*(xi_new[-1] - xi_old)
-        E_star = E_func(0.0) + dt*sum(b_weights[i]*dEdt(xi_new[i]) for i in range(M))
-        F_gamma = lambda gamma: E_func(gamma) - E_func(0.0) - gamma*(E_star - E_func(0.0))
-        dF = lambda gamma: sp.optimize.approx_fprime(gamma, F_gamma, epsilon=1e-13)
-        gamma = sp.optimize.fsolve(F_gamma, x0=1.0, fprime=dF, xtol=1.0e-13)[0]
-        #print(gamma)
+        if relax == True:
+            E_func = make_E_func(xi_new[-1], xi_old) # E_func(gamma) = E(xi_old) + gamma*(xi_new[-1] - xi_old)
+            E_star = E(xi_old) + dt*sum(b_weights[i]*dEdt(xi_new[i]) for i in range(M))
+            F_gamma = lambda gamma: E_func(gamma) - E(xi_old) - gamma*(E_star - E(xi_old))
+            dF = lambda gamma: sp.optimize.approx_fprime(gamma, F_gamma, epsilon=1e-13)
+            gamma = sp.optimize.fsolve(F_gamma, x0=1.0, fprime=dF, xtol=1.0e-13)[0]
+            print(gamma)
+
+        #update time
+        t += dt*gamma
+        times.append(t)
         
         # Update solution at the end of timestep using relaxation gamma
         xi.x.array[:] = xi_old.x.array + gamma*(xi_new[-1].x.array - xi_old.x.array)
         xi.x.scatter_forward()
-
         # store energy and mass values
         energy_vals.append(E(xi))
         mass_vals.append(fem.assemble_scalar(fem.form(phi*ufl.dx)))
 
-    return xi, np.array(energy_vals), np.array(mass_vals)
+    return xi, np.array(energy_vals), np.array(mass_vals), np.array(times)
 
 
 def solution_function_space():
-    return fem.functionspace(msh, mixed_element([P1, P1, P2, P1]))
+    return fem.functionspace(msh, mixed_element([P1, P1, P2_vector, P1]))
 
 
-N_sweeps = 3                           # number of SDC correction sweeps
-t_end = 0.000001                        # final time
-timesteps = [1, 2, 4, 8, 16, 32]   # add/remove powers of 2 to this list for longer/shorter convergence tests
-refSolution = "output/relaxation_data/solution_ref_5Radau_5sweeps_16steps.npy"
+N_sweeps = 3                         # number of SDC correction sweeps
+t_end = 0.00001                        # final time
+timesteps = [1,2,4,8,16,32]   # add/remove powers of 2 to this list for longer/shorter convergence tests
+refSolution = "output/relaxation_data/solution_ref_5Radau_5sweeps_16steps_1e-05t.npy"
 refSteps = 16
+relStatus = False
 
 OUTPUT_DIR = Path("output/relaxation_data")
 COLLOCATION_SCHEME = colScheme
@@ -334,7 +351,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Time-convergence study for the biharmonic SDC test.")
     parser.add_argument("--sweeps", type=int, default=N_sweeps+1, help="Number of SDC sweeps per time step.")
     parser.add_argument("--endtime", type=float, default=t_end, help="Final time for the convergence test.")
-    parser.add_argument("--steps",type=int,nargs="+",default=timesteps,help="Number of time steps to test.")
+    parser.add_argument("--steps", type=int, nargs="+",default=timesteps, help="Number of time steps to test.")
+    parser.add_argument("--relax", type=bool, default=relStatus, help="Whether or not to apply relaxation.")
 
     reference_group = parser.add_mutually_exclusive_group()
     reference_group.add_argument(
@@ -356,7 +374,7 @@ def main() -> None:
     energy_errors = []
     OUTPUT_DIR.mkdir(exist_ok=True)
     correction_sweeps = max(args.sweeps - 1, 0)
-    file_tag = f"{COLLOCATION_SCHEME}_{correction_sweeps}sweeps"
+    file_tag = f"CHNS_{COLLOCATION_SCHEME}_{correction_sweeps}sweeps"
 
     reference_solution = None
     if args.reference_file is not None:
@@ -375,27 +393,19 @@ def main() -> None:
     else:
         if args.reference_steps < 1:
             parser.error("--reference-steps must be a positive integer")
-        reference_solution, _, _ = solve_chns_sdc(
-            args.reference_steps, args.sweeps, args.endtime
+        reference_solution, ref_energy, ref_mass, ref_tvals = solve_chns_sdc(
+            args.reference_steps, args.sweeps, args.endtime, args.relax
         )
         np.save(
-            OUTPUT_DIR / f"solution_ref_{COLLOCATION_SCHEME}_{correction_sweeps}sweeps_{args.reference_steps}steps.npy",
+            OUTPUT_DIR / f"solution_ref_{COLLOCATION_SCHEME}_{correction_sweeps}sweeps_{args.reference_steps}steps_{t_end}t_P2.npy",
             reference_solution.x.array,
         )
 
     for num_time_steps in args.steps:
         dt = args.endtime / num_time_steps
 
-        sol, energy_vals, mass_vals = solve_chns_sdc(num_time_steps, args.sweeps, args.endtime)
+        sol, energy_vals, mass_vals, t_vals = solve_chns_sdc(num_time_steps, args.sweeps, args.endtime, args.relax)
 
-        np.savetxt(
-            OUTPUT_DIR / f"energy_{file_tag}_{num_time_steps}steps.txt",
-            energy_vals,
-        )
-        np.savetxt(
-            OUTPUT_DIR / f"mass_{file_tag}_{num_time_steps}steps.txt",
-            mass_vals,
-        )
         phi = sol.sub(0)
         phi_reference = reference_solution.sub(0)
 
@@ -429,6 +439,15 @@ def main() -> None:
             print(f"  {args.steps[i]} -> {args.steps[i + 1]} : {order:.4f}")
 
     np.savetxt(OUTPUT_DIR / f"L2err_{file_tag}.txt", np.array(L2errors))
+
+    np.savetxt(
+        OUTPUT_DIR / f"energy_{file_tag}_{timesteps}steps_{t_end}t_end_Rel{relStatus}.txt",
+        np.column_stack((t_vals, energy_vals)),
+    )
+    np.savetxt(
+        OUTPUT_DIR / f"mass_{file_tag}_{timesteps}steps_{t_end}t_end_Rel{relStatus}.txt",
+        np.column_stack((t_vals, mass_vals)),
+    )
 
 
 if __name__ == "__main__":

@@ -74,25 +74,35 @@ def solve_biharmonic_sdc(num_time_steps: int, sweeps: int, endtime: float):
     # Radau IIA
     #c_nodes = np.array([1/3, 1.0])                                         # Order 3
     #c_nodes = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0])         # Order 5
-    #c_nodes = np.array([0.0885879595, 0.4094668644, 0.7876594618, 1.0])     # Order 7
+    c_nodes = np.array([0.0885879595, 0.4094668644, 0.7876594618, 1.0])     # Order 7
 
     # Lobato IIIA
-    c_nodes = np.array([0.0, 1/2, 1.0])                                         # Order 4
+    #c_nodes = np.array([0.0, 1/2, 1.0])                                         # Order 4
     #c_nodes = np.array([0.0, (1-np.sqrt(1/5))/2, (1+np.sqrt(1/5))/2, 1.0])      # Order 6
 
     # Integration matrix A[i, j] = ∫_0^{c_i} L_j(s) ds
     Q = compute_A_from_nodes(c_nodes, nquad=8)
     M = len(c_nodes)
-    dtms_IE = np.diff(np.insert(c_nodes, 0, 0))
-    dtms_EE = np.append(np.diff(c_nodes), 0)
+    dc_IE = np.diff(np.insert(c_nodes, 0, 0))
+    dc_EE = np.append(np.diff(c_nodes), 0)
 
     # Precondtioner matrix Q_Delta
-    #Q_Delta = np.zeros((M,M))                          # No preconditioner
+
+    # 'Standard' choices
+    #Q_Delta = np.zeros((M,M))                          # No preconditioner ("Picard" in Bolten 2026)
     #Q_Delta = np.eye(M)                                # Identity
-    #Q_Delta = np.diag(dtms_IE)                         # Implicit Euler (parallel)
-    #Q_Delta = np.tril(np.tile(dtms_IE, (M,1)))         # Implicit Euler
-    #Q_Delta = np.tril(np.tile(dtms_EE, (M,1)), k=-1)   # Explicit Euler
-    Q_Delta = sp.linalg.lu(Q.T)[-1].T                  # Q_LU
+    #Q_Delta = np.diag(c_nodes)                         # Implicit Euler (parallel)
+    #Q_Delta = np.tril(np.tile(dc_IE, (M,1)))           # Implicit Euler
+    #Q_Delta = np.tril(np.tile(dc_EE, (M,1)), k=-1)     # Explicit Euler
+    #Q_Delta = np.diag(Q)                               # Diagonal of Q as preconditioner
+    Q_Delta = sp.linalg.lu(Q.T)[-1].T                  # LU preconditioner
+    
+    # Spectral radius minimizing (taken from Caklovic 2025 Appendix A)
+    #Q_Delta = np.diag([0.17534868, 0.0619158, 0.1381934, 0.19617814])          # MIN  (Speck 2018) for order 7 Radau IIA
+    #Q_Delta = np.diag([0.31987868, 0.08887606, 0.18123663, 0.23273925])        # MIN3 (Speck 2024) for order 7 Radau IIA
+    #Q_Delta = np.diag(c_nodes/M)                                               # MIN-SR-NS
+    #Q_Delta = np.diag([0.05363588, 0.18297728, 0.31493338, 0.38516736])        # MIN-SR-S for order 7 Radau IIA
+    # MIN-SR-FLEX ?
 
     xi_new = [fem.Function(V) for _ in range(M)]
     xi_stages = [fem.Function(V) for _ in range(M)]

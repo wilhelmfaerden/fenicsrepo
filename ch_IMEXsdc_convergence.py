@@ -7,6 +7,7 @@ from dolfinx.fem.petsc import NonlinearProblem
 from basix.ufl import element, mixed_element
 import ufl
 from collocationNodes import compute_A_from_nodes
+from ch_radauIIA5_convergence import solve_ch_radau5
 
 
 eps = 0.03
@@ -18,29 +19,38 @@ msh = mesh.create_rectangle(
     n=(n, n),
     cell_type=mesh.CellType.triangle,
 )
+msh2 = mesh.create_rectangle(
+    comm=MPI.COMM_WORLD,
+    points=((0.0, 0.0), (1.0, 1.0)),
+    n=(64, 64),
+    cell_type=mesh.CellType.triangle,
+)
 
-# Function space CH
 P1 = element("Lagrange", msh.basix_cell(), 1)
-V = fem.functionspace(msh, mixed_element([P1,P1]))
+P2 = element("Lagrange", msh.basix_cell(), 2)
+P3 = element("Lagrange", msh.basix_cell(), 3)
+P4 = element("Lagrange", msh.basix_cell(), 4)
+P6 = element("Lagrange", msh.basix_cell(), 6)
 
-# Test functions CH
-v, w = ufl.TestFunction(V)
+def solve_ch_sdc(element: element, num_time_steps: int, sweeps: int, endtime: float):
+    # Function space CH
+    V = fem.functionspace(msh, mixed_element([element,element]))
 
-# CH test functions
-xi = fem.Function(V)
-xi_old = fem.Function(V)
-phi, muI = ufl.split(xi)
-phi_old, muI_old = ufl.split(xi_old)
-V_phi, dofs_phi = V.sub(0).collapse()
-V_mu, dofs_mu = V.sub(1).collapse()
-phi_exact_P1 = fem.Function(V_phi)
+    # Test functions CH
+    v, w = ufl.TestFunction(V)
 
-# Initial condition
-rng = np.random.default_rng(42)
-phi0 = fem.Function(V_phi)
-phi0.interpolate(lambda x: rng.random(x.shape[1]).clip(-0.5,0.5))
+    # CH test functions
+    xi = fem.Function(V)
+    xi_old = fem.Function(V)
+    phi, muI = ufl.split(xi)
+    phi_old, muI_old = ufl.split(xi_old)
+    V_phi, dofs_phi = V.sub(0).collapse()
+    V_mu, dofs_mu = V.sub(1).collapse()
 
-def solve_ch_sdc(num_time_steps: int, sweeps: int, endtime: float):
+    # Initial condition
+    phi0 = fem.Function(V_phi)
+    phi0.interpolate(lambda x: np.cos(np.pi * x[0]) * np.cos(np.pi * x[1]))
+
     dt = endtime / num_time_steps
     t = 0.0
 
@@ -70,8 +80,8 @@ def solve_ch_sdc(num_time_steps: int, sweeps: int, endtime: float):
     # SDC nodes 
     # Radau IIA
     #c_nodes = np.array([1/3, 1.0])                                         # Order 3
-    #c_nodes = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0])         # Order 5
-    c_nodes = np.array([0.0885879595, 0.4094668644, 0.7876594618, 1.0])     # Order 7
+    c_nodes = np.array([(4-np.sqrt(6))/10, (4+np.sqrt(6))/10, 1.0])         # Order 5
+    #c_nodes = np.array([0.0885879595, 0.4094668644, 0.7876594618, 1.0])     # Order 7
 
     # Lobato IIIA
     #c_nodes = np.array([0.0, 1/2, 1.0])                                         # Order 4
@@ -152,6 +162,11 @@ def solve_ch_sdc(num_time_steps: int, sweeps: int, endtime: float):
         for k in range(sweeps):
             # Node iteration
             for m in range(M):
+                if np.isclose(c_nodes[m], 0.0): # Skip singular Lobatto solve
+                    xi_new[m].x.array[:] = xi_old.x.array
+                    xi_new[m].x.scatter_forward()
+                    continue
+                
                 alpha_dt.value = ScalarType(c_nodes[m]*dt)
                 zeta_dt.value = ScalarType(c_nodes[m]*dt)
 
@@ -208,11 +223,17 @@ def main() -> None:
     dt_values = []
     errors = []
 
+    el = P1
+    #phi_fine = solve_ch_sdc(P4, 64, 1, args.endtime)
+    #V_sol = fem.functionspace(msh, el)
+    #phi_ref = fem.Function(V_sol)
+    #phi_ref.interpolate(phi_fine)
+
     for num_time_steps in args.steps:
         dt = args.endtime / num_time_steps
 
-        phi = solve_ch_sdc(num_time_steps, args.sweeps, args.endtime)
-        phi_half = solve_ch_sdc(num_time_steps*2, args.sweeps, args.endtime)
+        phi = solve_ch_sdc(el, num_time_steps, args.sweeps, args.endtime)
+        phi_half = solve_ch_sdc(el, num_time_steps*2, args.sweeps, args.endtime)
 
         error = np.sqrt(fem.assemble_scalar(fem.form((phi - phi_half)**2 * ufl.dx))) # Richardson convergence
         dt_values.append(dt)

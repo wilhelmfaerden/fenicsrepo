@@ -10,6 +10,7 @@ from ufl import grad, inner, div, nabla_grad, dot, outer, sym
 import time
 import pyvista
 import pyvistaqt
+from collocationNodes import compute_A_from_nodes
 
 
 # Mesh
@@ -159,6 +160,14 @@ for i in range(num_time_steps):
         ])
     qms_delta = A[1:, :] - A[:-1, :]
     
+    """
+    nodes = np.array([-1.0, -1/np.sqrt(5), 1/np.sqrt(5), 1.0])
+    c_nodes = 0.5*(nodes + 1.0)  # length M+1
+
+    A = compute_A_from_nodes(c_nodes, nquad=8)
+    qms_delta = A[1:, :] - A[:-1, :]
+    dtms = (c_nodes[1:] - c_nodes[:-1]) * dt
+    """
 
     xi_stages = [fem.Function(V) for _ in range(len(dtms)+1)]
     xi_stages[0].x.array[:] = xi_old.x.array
@@ -185,7 +194,6 @@ for i in range(num_time_steps):
         xi_old_k_new[0].x.scatter_forward()
 
         for dtm, qm in zip(dtms, qms_delta):
-            
             # Predictor
             RHS = phi_old_m*v*ufl.dx - dtm*(eps*m0*dot(grad(muE),grad(v)))*ufl.dx
             
